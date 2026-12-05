@@ -214,3 +214,49 @@ def test_available_compute_engines_treats_apple_metal_as_igpu():
 def test_available_compute_engines_ignores_unavailable_metal():
     info = {"devices": {"cpu": {"available": True}, "metal": {"available": False, "name": ""}}}
     assert available_compute_engines(info) == ["cpu"]
+
+
+# Issue #7: Lemonade lists AMD, NVIDIA and Apple GPUs only, so an Intel iGPU
+# running llama.cpp on Vulkan shows up as a CPU-only machine.
+INTEL_VULKAN_SYSTEM_INFO = {
+    "devices": {
+        "amd_gpu": [],
+        "amd_npu": {"available": False, "name": "Unknown"},
+        "cpu": {"available": True, "name": "11th Gen Intel(R) Core(TM) i7-1165G7", "family": "x86_64"},
+        "nvidia_gpu": [],
+    },
+    "recipes": {
+        "llamacpp": {
+            "display_name": "llama.cpp",
+            "modality": "Text generation",
+            "backends": {"vulkan": {"state": "installed"}, "cpu": {"state": "installed"}},
+            "support": [{"backend": "vulkan", "os": ["linux"]}, {"backend": "cpu", "os": ["linux"]}],
+        }
+    },
+}
+LINUX_ENV = {"os_version": "Linux-6.8"}
+
+
+def test_vulkan_igpu_allowed_when_lemonade_reports_no_gpu():
+    from lemonmatrix.capabilities import validate_combo_against_profile
+
+    issues = validate_combo_against_profile("igpu", "llamacpp-vulkan", INTEL_VULKAN_SYSTEM_INFO, LINUX_ENV)
+    assert issues == []
+
+
+def test_unreported_gpu_exception_is_vulkan_only():
+    from lemonmatrix.capabilities import gpu_unreported_by_lemonade, validate_combo_against_profile
+
+    assert gpu_unreported_by_lemonade("dgpu", "llamacpp-vulkan", INTEL_VULKAN_SYSTEM_INFO)
+    assert not gpu_unreported_by_lemonade("igpu", "llamacpp-rocm", INTEL_VULKAN_SYSTEM_INFO)
+    assert not gpu_unreported_by_lemonade("cpu", "llamacpp-vulkan", INTEL_VULKAN_SYSTEM_INFO)
+    issues = validate_combo_against_profile("igpu", "llamacpp-rocm", INTEL_VULKAN_SYSTEM_INFO, LINUX_ENV)
+    assert any("not present on this hardware" in i for i in issues)
+
+
+def test_unreported_gpu_exception_off_when_lemonade_sees_a_gpu():
+    from lemonmatrix.capabilities import gpu_unreported_by_lemonade
+
+    # A machine where Lemonade lists a dGPU but no iGPU: an igpu claim is still refused.
+    info = {"devices": {"cpu": {"available": True}, "nvidia_gpu": [{"available": True, "name": "RTX 4090"}]}}
+    assert not gpu_unreported_by_lemonade("igpu", "llamacpp-vulkan", info)

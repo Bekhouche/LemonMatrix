@@ -210,7 +210,9 @@ def validate_combo_against_profile(
 
     # 2. Hardware presence.
     present_engines = available_compute_engines(system_info)
-    if compute_engine not in ("hybrid", "router") and compute_engine not in present_engines:
+    if gpu_unreported_by_lemonade(compute_engine, backend, system_info):
+        pass  # Checked at run time against Lemonade's /health device instead.
+    elif compute_engine not in ("hybrid", "router") and compute_engine not in present_engines:
         detected = ", ".join(present_engines) if present_engines else "none detected"
         issues.append(
             f"engine '{compute_engine}' is not present on this hardware "
@@ -303,6 +305,21 @@ def available_compute_engines(system_info: dict) -> list[str]:
         engines.append("npu")
 
     return engines
+
+
+def gpu_unreported_by_lemonade(compute_engine: str, backend: str, system_info: dict) -> bool:
+    """Whether a GPU run is plausible on a GPU that Lemonade cannot list.
+
+    Lemonade lists AMD, NVIDIA and Apple GPUs only. Vulkan also runs on Intel
+    and ARM GPUs, which Lemonade does not report, so a Vulkan run on igpu or
+    dgpu is allowed when Lemonade reports no GPU at all. The run itself still
+    checks the device Lemonade's /api/v1/health reports for the loaded model,
+    so a run that falls back to the CPU is marked invalid.
+    """
+    if compute_engine not in ("igpu", "dgpu") or backend.rpartition("-")[2] != "vulkan":
+        return False
+    present = available_compute_engines(system_info)
+    return "igpu" not in present and "dgpu" not in present
 
 
 def available_backends(
