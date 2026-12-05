@@ -17,7 +17,7 @@ from .bench import (AudioGenConfig, ClassifyConfig, EmbeddingsConfig, ImageGenCo
 from .capabilities import (available_backends, available_compute_engines, available_routers,
                            expected_engine_for_model,
                            compatible_engines_for_backend, engine_backend_compatible, host_os,
-                           is_router_model, validate_combo_against_profile)
+                           gpu_unreported_by_lemonade, is_router_model, validate_combo_against_profile)
 from .client import BENCH_TIMEOUT, LemonadeClient, job_progress_percent
 from .discover import QUICK_SELECT_PORTS, expand_subnet, scan, scan_localhost
 from .omni import OMNI_TASK_SETS, OmniConfig, run_omni
@@ -550,6 +550,13 @@ def run(
         issues = validate_combo_against_profile(
             compute_engine, backend, system_info, prof.environment, model=model_name
         )
+        if gpu_unreported_by_lemonade(compute_engine, backend, system_info):
+            click.secho(
+                f"Note: Lemonade reports no GPU here (it lists AMD, NVIDIA and Apple GPUs only). "
+                f"Running '{compute_engine}' on Vulkan anyway; the run checks the device Lemonade "
+                f"reports for the loaded model.",
+                fg="yellow",
+            )
         if issues:
             click.secho("Configuration problem(s) detected:", fg="red", bold=True)
             for issue in issues:
